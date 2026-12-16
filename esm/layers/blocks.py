@@ -7,6 +7,18 @@ from esm.layers.geom_attention import GeometricReasoningOriginalImpl
 from esm.utils.structure.affine3d import Affine3D
 
 
+def _add_residual(
+    x: torch.Tensor,
+    residual: torch.Tensor,
+    scaling_factor: float,
+    device_type: str,
+) -> torch.Tensor:
+    """Accumulate MUSA residuals in FP32 without changing other backends."""
+    if device_type == "musa":
+        return x.float() + residual.float() / scaling_factor
+    return x + residual / scaling_factor
+
+
 def swiglu_correction_fn(expansion_ratio: float, d_model: int) -> int:
     # set hidden dimesion to nearest multiple of 256 after expansion ratio
     return int(((expansion_ratio * d_model) + 255) // 256 * 256)
@@ -152,13 +164,13 @@ class UnifiedTransformerBlock(nn.Module):
             r1, attn_weights = self.attn(
                 x, sequence_id, output_attentions=output_attentions
             )
-            x = x + r1 / self.scaling_factor
+            x = _add_residual(x, r1, self.scaling_factor, x.device.type)
 
         if self.use_geom_attn:
             r2 = self.geom_attn(x, frames, frames_mask, sequence_id, chain_id)
-            x = x + r2 / self.scaling_factor
+            x = _add_residual(x, r2, self.scaling_factor, x.device.type)
 
-        r3 = self.ffn(x) / self.scaling_factor
-        x = x + r3
+        r3 = self.ffn(x)
+        x = _add_residual(x, r3, self.scaling_factor, x.device.type)
 
         return x, attn_weights

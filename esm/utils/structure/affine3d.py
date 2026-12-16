@@ -173,6 +173,7 @@ class RotationMatrix(Rotation):
 
     def apply(self, p: torch.Tensor) -> torch.Tensor:
         with fp32_autocast_context(self.device.type):
+            p = p.to(self._rots.dtype)
             if self._rots.shape[-3] == 1:
                 # This is a slight speedup over einsum for batched rotations
                 return p @ self._rots.transpose(-1, -2).squeeze(-3)

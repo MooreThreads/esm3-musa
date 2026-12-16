@@ -1,0 +1,45 @@
+{
+  "seed": 20260806,
+  "omp_num_threads": 2,
+  "input_type": "ESMProteinTensor",
+  "tracks": {
+    "sequence": {
+      "dtype": "torch.int64",
+      "shape": [5],
+      "values": [0, 4, 5, 6, 2]
+    },
+    "structure": null,
+    "secondary_structure": null,
+    "sasa": null,
+    "function": null,
+    "residue_annotations": null,
+    "coordinates": null
+  },
+  "cpu": {
+    "device": "cpu",
+    "parameter_dtype": "torch.float32",
+    "autocast": false
+  },
+  "musa": {
+    "device": "musa:0",
+    "parameter_dtype": "torch.bfloat16",
+    "autocast_dtype": "torch.bfloat16"
+  },
+  "mapped_outputs": [
+    "sequence_logits",
+    "structure_logits",
+    "secondary_structure_logits",
+    "sasa_logits",
+    "function_logits",
+    "residue_logits",
+    "embeddings"
+  ],
+  "comparison": {
+    "finite_required": true,
+    "musa_to_cpu_dtype": "torch.float32",
+    "rtol": 0.05,
+    "atol": 0.1,
+    "equal_nan": false,
+    "rationale": "Frozen before execution. ESM3 uses 48 transformer layers and the accepted route explicitly uses bfloat16 on MUSA; bfloat16 epsilon is 0.0078125, so rtol=0.05 allows several accumulated rounding units while atol=0.1 bounds values near zero. Every retained output must pass the same unchanged limits."
+  }
+}

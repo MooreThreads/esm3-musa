@@ -47,6 +47,36 @@ from esm.utils.sampling import (
 from esm.utils.structure.affine3d import build_affine3d_from_coordinates
 
 
+def _musa_available() -> bool:
+    """Return whether this PyTorch build exposes a usable MUSA backend."""
+    musa = getattr(torch, "musa", None)
+    return musa is not None and bool(musa.is_available())
+
+
+def resolve_esm3_device(device: torch.device | str | None = None) -> torch.device:
+    """Resolve ESM3's default device without silently substituting backends."""
+    requested_type = getattr(device, "type", None) or (
+        str(device).split(":", 1)[0] if device is not None else None
+    )
+    if requested_type == "musa" and not _musa_available():
+        raise RuntimeError("MUSA was requested but is unavailable in this PyTorch build")
+    if device is not None:
+        return torch.device(device)
+    if _musa_available():
+        return torch.device("musa")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("cpu")
+
+
+def _inference_autocast(device: torch.device):
+    # Torch-MUSA's BF16 path accumulates enough projection error to diverge in
+    # deep ESM3 stacks. Preserve the checkpoint's FP32 execution on MUSA.
+    if device.type == "cuda":
+        return torch.autocast(device_type=device.type, dtype=torch.bfloat16)
+    return contextlib.nullcontext()
+
+
 @dataclass
 class ESMOutput:
     sequence_logits: torch.Tensor
@@ -233,11 +263,12 @@ class ESM3(nn.Module, ESM3InferenceClient):
         model_name = normalize_model_name(model_name)
         if not model_name:
             raise ValueError(f"Model name {model_name} is not a valid ESM3 model name.")
-        if device is None:
-            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = resolve_esm3_device(device)
         model = load_local_model(model_name, device=device)
-        if device.type != "cpu":
+        if device.type == "cuda":
             model = model.to(torch.bfloat16)
+        else:
+            model = model.to(torch.float32)
         assert isinstance(model, ESM3)
         return model
 
@@ -535,9 +566,7 @@ class ESM3(nn.Module, ESM3InferenceClient):
 
         with (
             torch.no_grad(),  # Assume no gradients for now...
-            torch.autocast(enabled=True, device_type=device.type, dtype=torch.bfloat16)
-            if device.type == "cuda"
-            else contextlib.nullcontext(),
+            _inference_autocast(device),
         ):
             output = self(
                 sequence_tokens=input.sequence,

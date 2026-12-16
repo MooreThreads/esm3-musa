@@ -270,7 +270,7 @@ def fp32_autocast_context(device_type: str) -> ContextManager[Any]:
     Returns an autocast context manager that disables downcasting by AMP.
 
     Args:
-        device_type: The device type ('cpu' or 'cuda')
+        device_type: The device type ('cpu', 'cuda', or 'musa')
 
     Returns:
         An autocast context manager with the specified behavior.
@@ -282,6 +282,8 @@ def fp32_autocast_context(device_type: str) -> ContextManager[Any]:
         return nullcontext()
     elif device_type == "cuda":
         return torch.amp.autocast(device_type, dtype=torch.float32)
+    elif device_type == "musa":
+        return torch.musa.amp.autocast(enabled=False)
     else:
         raise ValueError(f"Unsupported device type: {device_type}")
 
